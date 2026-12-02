@@ -104,6 +104,23 @@ export default function App() {
   const savedRef = useRef(new Map<string, string>([[WELCOME_ID, WELCOME]]))
   /** 最後に確かめたときのファイルの更新日時とサイズ（変わったときだけ中身を読む） */
   const diskStampRef = useRef(new Map<string, string>())
+  /**
+   * このアプリ自身がファイルに書き込んでいる数と、書き込みの開始・終了のたびに増える番号。
+   * 書き込みがディスクに反映されてから保存処理が終わるまでの間に変更の確認が走ると、
+   * 自分の保存を他のアプリでの変更と取り違えるので、その間の確認結果は使わない
+   */
+  const writingRef = useRef(0)
+  const writeSeqRef = useRef(0)
+  const trackWrite = useCallback(async <T,>(write: () => Promise<T>): Promise<T> => {
+    writingRef.current++
+    writeSeqRef.current++
+    try {
+      return await write()
+    } finally {
+      writingRef.current--
+      writeSeqRef.current++
+    }
+  }, [])
   const [activeId, setActiveIdState] = useState(WELCOME_ID)
   const activeIdRef = useRef(activeId)
   const [previewSrc, setPreviewSrc] = useState(WELCOME)
@@ -389,9 +406,12 @@ export default function App() {
     const doc = docsRef.current.find((d) => d.id === id)!
     try {
       const text = contentsRef.current.get(id) ?? ''
-      const r = await saveFileAs(text, doc.name)
+      const r = await trackWrite(async () => {
+        const r = await saveFileAs(text, doc.name)
+        if (r) savedRef.current.set(id, text)
+        return r
+      })
       if (!r) return false
-      savedRef.current.set(id, text)
       patchDoc(id, r === 'downloaded' ? { dirty: false } : { dirty: false, handle: r, name: nfc(r.name), path: null, gh: null })
       autosave()
       toast({ kind: 'success', message: r === 'downloaded' ? 'ダウンロードしました' : `${nfc(r.name)} を保存しました` })
@@ -400,7 +420,7 @@ export default function App() {
       reportError(e)
       return false
     }
-  }, [autosave, patchDoc, reportError, toast])
+  }, [autosave, patchDoc, reportError, toast, trackWrite])
 
   /** GitHub のファイルはローカルに下書きとして一時保存する（コミットは別操作） */
   const saveGhDraft = useCallback(
@@ -432,8 +452,10 @@ export default function App() {
     if (!h) return doSaveAs()
     try {
       const text = contentsRef.current.get(id) ?? ''
-      await writeHandle(h, text)
-      savedRef.current.set(id, text)
+      await trackWrite(async () => {
+        await writeHandle(h, text)
+        savedRef.current.set(id, text)
+      })
       patchDoc(id, { dirty: false })
       autosave()
       toast({ kind: 'success', message: `${nfc(h.name)} を保存しました` })
@@ -442,7 +464,7 @@ export default function App() {
       reportError(e)
       return false
     }
-  }, [autosave, doSaveAs, patchDoc, reportError, saveGhDraft, toast])
+  }, [autosave, doSaveAs, patchDoc, reportError, saveGhDraft, toast, trackWrite])
 
   const loadTree = useCallback(
     async (dir: FileSystemDirectoryHandle) => {
@@ -484,6 +506,7 @@ export default function App() {
         const h = doc.handle
         // 権限の再要求はユーザー操作が必要なので、許可済みのものだけ確かめる
         if (!h || (await h.queryPermission({ mode: 'read' }).catch(() => 'denied')) !== 'granted') continue
+        const seq = writeSeqRef.current
         let file: File
         try {
           file = await h.getFile()
@@ -493,12 +516,28 @@ export default function App() {
         const stamp = `${file.lastModified}:${file.size}`
         const known = diskStampRef.current.get(doc.id)
         if (known === stamp) continue
-        diskStampRef.current.set(doc.id, stamp)
         // 復元した未保存のタブは元にした内容が分からないので、最初の確認では比べない
-        if (known === undefined && !savedRef.current.has(doc.id)) continue
-        const text = await file.text()
+        if (known === undefined && !savedRef.current.has(doc.id)) {
+          diskStampRef.current.set(doc.id, stamp)
+          continue
+        }
+        let text: string
+        try {
+          text = await file.text()
+        } catch {
+          continue // 読んでいる間に書き換えられた。次の確認で読み直す
+        }
+        // 読んでいる間にこのアプリが保存していたら、自分の書き込みかもしれないので次の確認に回す
+        if (writingRef.current > 0 || seq !== writeSeqRef.current) continue
+        diskStampRef.current.set(doc.id, stamp)
         const current = docsRef.current.find((d) => d.id === doc.id)
         if (!current || text === savedRef.current.get(doc.id)) continue
+        if (text === contentsRef.current.get(doc.id)) {
+          // ファイルの内容がエディターの内容と同じなら、食い違いはないので保存済みとして扱う
+          savedRef.current.set(doc.id, text)
+          if (current.dirty) patchDoc(doc.id, { dirty: false })
+          continue
+        }
         if (!current.dirty) {
           reloadDoc(doc.id, text)
           toast({ kind: 'info', message: `${doc.name} を他のアプリでの変更に合わせて読み込み直しました` })
@@ -514,7 +553,7 @@ export default function App() {
     } finally {
       checkingDiskRef.current = false
     }
-  }, [reloadDoc, toast])
+  }, [patchDoc, reloadDoc, toast])
 
   // 表示中は定期的に、アプリに戻ってきたときはすぐに確かめる。フォルダのツリーも戻ってきたときに読み直す
   useEffect(() => {
