@@ -78,6 +78,28 @@ let idSeq = 0
 const newId = () => `doc-${Date.now().toString(36)}-${++idSeq}`
 
 /** 既存のタブと重ならない untitled 名 */
+/** フォルダのハンドルごとの番号（画像キャッシュのキー用。同名の別フォルダを区別する） */
+const rootIds = new WeakMap<FileSystemDirectoryHandle, number>()
+let nextRootId = 0
+const rootId = (h: FileSystemDirectoryHandle) => {
+  let id = rootIds.get(h)
+  if (id == null) rootIds.set(h, (id = ++nextRootId))
+  return id
+}
+
+/**
+ * ローカルの文書の場所（基準のフォルダと、そこからのパス）。画像やリンクの相対パスはここを基準に解決する。
+ * 開いたときのフォルダを優先し、なければ（単体で開いたファイルなど）今開いているフォルダの中にあるか調べる
+ */
+async function localLocation(doc: DocMeta, p: Project | null): Promise<{ root: FileSystemDirectoryHandle; path: string } | null> {
+  if (doc.root && doc.path != null) return { root: doc.root, path: doc.path }
+  if (doc.handle && p?.kind === 'directory') {
+    const parts = await p.handle.resolve(doc.handle).catch(() => null)
+    if (parts) return { root: p.handle, path: parts.map(nfc).join('/') }
+  }
+  return null
+}
+
 function untitledName(docs: DocMeta[]): string {
   const names = new Set(docs.map((d) => d.name))
   if (!names.has('untitled.md')) return 'untitled.md'
@@ -133,6 +155,8 @@ export default function App() {
   const [project, setProjectState] = useState<Project | null>(null)
   const projectRef = useRef(project)
   const [needsPermission, setNeedsPermission] = useState(false)
+  /** フォルダへのアクセスを許可し直した回数（読めなかった画像を読み直すきっかけ） */
+  const [permissionEpoch, setPermissionEpoch] = useState(0)
   const [tree, setTree] = useState<TreeNode[]>([])
   const [recent, setRecent] = useState<RecentEntry[]>([])
 
@@ -313,7 +337,12 @@ export default function App() {
 
   /** 文書をタブで開く。同じファイルがすでに開いていればそのタブに切り替える */
   const openDocument = useCallback(
-    async (rawName: string, content: string, handle: FileSystemFileHandle | null, opts: { path?: string | null; gh?: GhRef } = {}) => {
+    async (
+      rawName: string,
+      content: string,
+      handle: FileSystemFileHandle | null,
+      opts: { path?: string | null; root?: FileSystemDirectoryHandle | null; gh?: GhRef } = {},
+    ) => {
       const name = nfc(rawName)
       if (opts.gh) {
         const key = ghKey(opts.gh)
@@ -322,7 +351,7 @@ export default function App() {
       } else if (handle) {
         for (const d of docsRef.current) {
           if (d.handle && (await d.handle.isSameEntry(handle).catch(() => false))) {
-            if (opts.path && !d.path) patchDoc(d.id, { path: opts.path })
+            if (opts.path && !d.path) patchDoc(d.id, { path: opts.path, root: opts.root ?? null })
             activate(d.id)
             return
           }
@@ -337,7 +366,7 @@ export default function App() {
       const id = newId()
       contentsRef.current.set(id, content)
       savedRef.current.set(id, content)
-      const doc: DocMeta = { id, name, handle, path: opts.path ?? null, dirty: false, gh: opts.gh ?? null }
+      const doc: DocMeta = { id, name, handle, path: opts.path ?? null, root: opts.path ? (opts.root ?? null) : null, dirty: false, gh: opts.gh ?? null }
       const list = [...docsRef.current]
       const at = list.findIndex((d) => d.id === activeIdRef.current)
       list.splice(at + 1, 0, doc)
@@ -412,7 +441,7 @@ export default function App() {
         return r
       })
       if (!r) return false
-      patchDoc(id, r === 'downloaded' ? { dirty: false } : { dirty: false, handle: r, name: nfc(r.name), path: null, gh: null })
+      patchDoc(id, r === 'downloaded' ? { dirty: false } : { dirty: false, handle: r, name: nfc(r.name), path: null, root: null, gh: null })
       autosave()
       toast({ kind: 'success', message: r === 'downloaded' ? 'ダウンロードしました' : `${nfc(r.name)} を保存しました` })
       return true
@@ -578,6 +607,23 @@ export default function App() {
 
   /* ---------------- プロジェクト ---------------- */
 
+  /**
+   * 開いたフォルダの中にあるタブを、そのフォルダ基準のパスに付け替える（ツリーのハイライトや移動の追従のため）。
+   * フォルダの外のタブは、開いたときのフォルダ基準のまま残す
+   */
+  const rebaseDocs = useCallback(
+    async (root: FileSystemDirectoryHandle) => {
+      const patches = new Map<string, Partial<DocMeta>>()
+      for (const d of docsRef.current) {
+        if (!d.handle || d.gh) continue
+        const parts = await root.resolve(d.handle).catch(() => null)
+        if (parts) patches.set(d.id, { path: parts.map(nfc).join('/'), root })
+      }
+      if (patches.size) setDocs(docsRef.current.map((d) => (patches.has(d.id) ? { ...d, ...patches.get(d.id) } : d)))
+    },
+    [setDocs],
+  )
+
   /** プロジェクトを開く（null で閉じる）。最近のプロジェクトに加え、次回起動時にも開き直す */
   const openProject = useCallback(
     async (p: Project | null) => {
@@ -589,12 +635,13 @@ export default function App() {
       setNeedsPermission(false)
       void setCurrentProject(p).catch(() => undefined)
       if (!p) return
+      if (p.kind === 'directory') await rebaseDocs(p.handle)
       setSidebarOpen(true)
       setExplorerOpen(true)
       await addRecent(p)
       if (p.kind === 'directory') await loadTree(p.handle)
     },
-    [loadTree, setExplorerOpen, setSidebarOpen],
+    [loadTree, rebaseDocs, setExplorerOpen, setSidebarOpen],
   )
 
   /**
@@ -606,7 +653,7 @@ export default function App() {
       const cur = projectRef.current
       if (f.handle && cur?.kind === 'directory') {
         const parts = await cur.handle.resolve(f.handle).catch(() => null)
-        if (parts) return openDocument(f.name, f.content, f.handle, { path: parts.map(nfc).join('/') })
+        if (parts) return openDocument(f.name, f.content, f.handle, { path: parts.map(nfc).join('/'), root: cur.handle })
       }
       await openDocument(f.name, f.content, f.handle)
       if (f.handle) await openProject(handleProject(f.handle))
@@ -637,9 +684,10 @@ export default function App() {
   const openTreeFile = useCallback(
     async (node: TreeNode) => {
       if (node.kind !== 'file') return
+      const p = projectRef.current
       try {
         const f = await readHandle(node.handle as FileSystemFileHandle)
-        await openDocument(f.name, f.content, f.handle, { path: node.path })
+        await openDocument(f.name, f.content, f.handle, { path: node.path, root: p?.kind === 'directory' ? p.handle : null })
       } catch (e) {
         reportError(e)
       }
@@ -688,7 +736,7 @@ export default function App() {
         // 移動前のハンドルのままだと元の場所に保存してしまうので、移動先から取り直す
         const patches = new Map<string, Partial<DocMeta>>()
         for (const d of docsRef.current) {
-          if (!moved(d.path)) continue
+          if (d.root !== p.handle || !moved(d.path)) continue
           const path = to + d.path!.slice(from.length)
           patches.set(d.id, { path, handle: (await getFileByPath(p.handle, path)) ?? d.handle })
         }
@@ -708,6 +756,7 @@ export default function App() {
     if (p?.kind !== 'directory') return
     if (!(await ensurePermission(p.handle))) return toast({ kind: 'error', message: 'アクセスが許可されませんでした' })
     setNeedsPermission(false)
+    setPermissionEpoch((n) => n + 1)
     await loadTree(p.handle)
   }, [loadTree, toast])
 
@@ -788,7 +837,8 @@ export default function App() {
       const target = decode(rawPath.replace(/\?.*$/, ''))
       const fail = (message: string) => toast({ kind: 'error', message })
       if (!MD_EXT.test(target)) return fail(`Markdown 以外のファイルはリンクから開けません: ${target}`)
-      const base = doc.gh?.path ?? doc.path
+      const loc = doc.gh ? null : await localLocation(doc, projectRef.current)
+      const base = doc.gh?.path ?? loc?.path
       if (base == null) {
         return fail(doc.handle ? 'リンク先を開くには、ファイルのあるフォルダを開いてください' : 'この文書からは相対リンクをたどれません（保存先のフォルダがありません）')
       }
@@ -811,14 +861,12 @@ export default function App() {
               await openDocument(name, f.content, null, { gh: { ...at, sha: f.sha } })
             }
           }
-        } else {
-          const p = projectRef.current
-          if (p?.kind !== 'directory') return fail('リンク先を開くには、ファイルのあるフォルダを開いてください')
-          if (!(await ensurePermission(p.handle))) return fail('アクセスが許可されませんでした')
-          const handle = await getFileByPath(p.handle, path)
+        } else if (loc) {
+          if (!(await ensurePermission(loc.root))) return fail('アクセスが許可されませんでした')
+          const handle = await getFileByPath(loc.root, path)
           if (!handle) return fail(`リンク先のファイルが見つかりません: ${path}`)
           const f = await readHandle(handle)
-          await openDocument(f.name, f.content, f.handle, { path: path.split('/').map(nfc).join('/') })
+          await openDocument(f.name, f.content, f.handle, { path: path.split('/').map(nfc).join('/'), root: loc.root })
         }
       } catch (e) {
         return reportError(e)
@@ -838,8 +886,10 @@ export default function App() {
   /** プレビューの相対パスの画像を、開いているフォルダや GitHub から読み込んで blob URL にする */
   const resolveImage = useCallback(async (src: string): Promise<string | null> => {
     const doc = docsRef.current.find((d) => d.id === activeIdRef.current)
-    const base = doc?.gh?.path ?? doc?.path
-    if (!doc || base == null) return null
+    if (!doc) return null
+    const loc = doc.gh ? null : await localLocation(doc, projectRef.current)
+    const base = doc.gh?.path ?? loc?.path
+    if (base == null) return null
     let rel = src.replace(/[?#].*$/, '')
     try {
       rel = decodeURIComponent(rel)
@@ -849,8 +899,7 @@ export default function App() {
     const path = resolveRelativePath(base, rel)
     const type = path && imageType(path)
     if (!path || !type) return null
-    const p = projectRef.current
-    const key = doc.gh ? ghKey({ ...doc.gh, path }) : p?.kind === 'directory' ? `${p.name}:${path}` : null
+    const key = doc.gh ? ghKey({ ...doc.gh, path }) : loc ? `${rootId(loc.root)}:${path}` : null
     if (!key) return null
     const cache = imageCacheRef.current
     let hit = cache.get(key)
@@ -860,8 +909,8 @@ export default function App() {
         if (doc.gh) {
           const token = await getToken()
           if (token) bytes = await fetchBytesByPath(token, doc.gh.owner, doc.gh.repo, doc.gh.branch, path)
-        } else if (p?.kind === 'directory' && (await p.handle.queryPermission({ mode: 'read' })) === 'granted') {
-          const handle = await getFileByPath(p.handle, path)
+        } else if (loc && (await loc.root.queryPermission({ mode: 'read' })) === 'granted') {
+          const handle = await getFileByPath(loc.root, path)
           if (handle) bytes = await handle.getFile()
         }
         return bytes ? URL.createObjectURL(new Blob([bytes], { type })) : null
@@ -876,7 +925,10 @@ export default function App() {
     return hit
   }, [])
 
-  const assetBase = activeDoc.gh ? ghKey(activeDoc.gh) : `${project?.name ?? ''}:${activeDoc.path ?? ''}`
+  // 画像の基準（変わったら読み直す）。フォルダへのアクセスを許可し直したときも読み直す
+  const assetBase = activeDoc.gh
+    ? ghKey(activeDoc.gh)
+    : `${activeDoc.root ? rootId(activeDoc.root) : `${project?.name ?? ''}#`}:${activeDoc.path ?? ''}:${permissionEpoch}`
 
   const flushGhDrafts = useCallback(async () => {
     for (const d of docsRef.current) if (d.gh && d.dirty) await saveGhDraft(d.id, d.gh)
@@ -1234,7 +1286,7 @@ export default function App() {
                 project={project}
                 needsPermission={needsPermission}
                 tree={tree}
-                currentPath={activeDoc.path}
+                currentPath={project?.kind === 'directory' && activeDoc.root === project.handle ? activeDoc.path : null}
                 currentGh={activeDoc.gh ?? null}
                 currentIsProjectFile={project?.kind === 'file' && !!activeDoc.handle && activeDoc.name === project.name}
                 recent={recent}

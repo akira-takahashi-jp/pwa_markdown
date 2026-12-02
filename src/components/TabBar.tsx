@@ -5,8 +5,10 @@ export interface DocMeta {
   id: string
   name: string
   handle: FileSystemFileHandle | null
-  /** 開いたフォルダ内の相対パス（ツリーのハイライト用） */
+  /** root からの相対パス。画像・リンクの相対パスの基準にもなる */
   path: string | null
+  /** path の基準のフォルダ（開いたときのフォルダ）。後で別のフォルダを開いても、この文書の画像はここから読む */
+  root?: FileSystemDirectoryHandle | null
   dirty: boolean
   /** GitHub 上のファイル（保存先はローカルの下書き） */
   gh?: GhRef | null
