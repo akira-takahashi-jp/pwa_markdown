@@ -177,6 +177,27 @@ export default function App() {
   const [ghKeyDialogOpen, setGhKeyDialogOpen] = useState(false)
   const [presenting, setPresenting] = useState<number | null>(null)
   const [dragOver, setDragOver] = useState(false)
+  // ページ内で始まったドラッグ（画像・選択テキスト・ツリー項目）は外部ファイルのドロップと区別する。
+  // Chrome は画像のドラッグにも 'Files' を付けるため、types だけでは判別できない
+  const internalDragRef = useRef(false)
+  // dragleave はウィンドウ外へ出たときやキャンセル時に取りこぼすので、
+  // dragover が途切れたら（=ドラッグがウィンドウ上に無くなったら）表示を消す
+  const dragOverTimerRef = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    const start = () => (internalDragRef.current = true)
+    const end = () => {
+      internalDragRef.current = false
+      window.clearTimeout(dragOverTimerRef.current)
+      setDragOver(false)
+    }
+    window.addEventListener('dragstart', start, true)
+    window.addEventListener('dragend', end, true)
+    return () => {
+      window.removeEventListener('dragstart', start, true)
+      window.removeEventListener('dragend', end, true)
+      window.clearTimeout(dragOverTimerRef.current)
+    }
+  }, [])
 
   const marp = useMemo(() => isMarp(previewSrc), [previewSrc])
 
@@ -778,8 +799,10 @@ export default function App() {
 
   const openDropped = useCallback(
     async (e: React.DragEvent) => {
-      e.preventDefault()
+      window.clearTimeout(dragOverTimerRef.current)
       setDragOver(false)
+      if (internalDragRef.current || !e.dataTransfer.types.includes('Files')) return
+      e.preventDefault()
       // DataTransfer はイベント処理中しか読めないので、先に全項目の取り出しを始めておく
       const items = [...e.dataTransfer.items]
         .filter((i) => i.kind === 'file')
@@ -1234,12 +1257,12 @@ export default function App() {
     <div
       className={`app view-${viewMode}${previewFullWidth ? ' is-preview-full' : ''}${dragOver ? ' is-dragover' : ''}`}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
-          e.preventDefault()
-          setDragOver(true)
-        }
+        if (internalDragRef.current || !e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragOver(true)
+        window.clearTimeout(dragOverTimerRef.current)
+        dragOverTimerRef.current = window.setTimeout(() => setDragOver(false), 200)
       }}
-      onDragLeave={(e) => e.currentTarget === e.target && setDragOver(false)}
       onDrop={openDropped}
     >
       <Toolbar
