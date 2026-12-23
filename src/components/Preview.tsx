@@ -9,6 +9,8 @@ import { collectAnchors, lineToTop, topToLine, type Anchor, type PreviewHandle }
 
 interface Props {
   src: string
+  /** MDX として描画する（拡張子が .mdx） */
+  mdx?: boolean
   /** テーマが変わったら mermaid を描き直す */
   themeKey: string
   onHeadings(headings: Heading[]): void
@@ -45,7 +47,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview(props, 
   useEffect(() => {
     const seq = ++seqRef.current
     let cancelled = false
-    renderMarkdown(props.src)
+    renderMarkdown(props.src, props.mdx)
       .then((r) => {
         const content = contentRef.current
         // アンマウント後（スライドモードへの切り替え時など）に解決した描画は捨てる
@@ -69,7 +71,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview(props, 
     return () => {
       cancelled = true
     }
-  }, [props.src, props.themeKey])
+  }, [props.src, props.mdx, props.themeKey])
 
   useEffect(() => () => hydrationRef.current?.disconnect(), [])
 

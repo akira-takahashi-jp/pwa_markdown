@@ -15,9 +15,10 @@ export function fsaUnsupportedReason(): string | null {
 }
 
 const MD_TYPES: FilePickerAcceptType[] = [
-  { description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.mdown', '.mkd'] } },
+  { description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.mdown', '.mkd', '.mdx'] } },
 ]
-export const MD_EXT = /\.(md|markdown|mdown|mkd)$/i
+export const MD_EXT = /\.(md|markdown|mdown|mkd|mdx)$/i
+export const MDX_EXT = /\.mdx$/i
 
 /**
  * ファイル名を NFC に正規化する。macOS のファイル名は NFD（濁点・半濁点が分離した形）で返るため、
@@ -68,7 +69,7 @@ function pickFilesFallback(): Promise<File[]> {
     const input = document.createElement('input')
     input.type = 'file'
     input.multiple = true
-    input.accept = '.md,.markdown,.mdown,.mkd,text/markdown,text/plain'
+    input.accept = '.md,.markdown,.mdown,.mkd,.mdx,text/markdown,text/plain'
     input.onchange = () => resolve([...(input.files ?? [])])
     input.addEventListener('cancel', () => resolve([]))
     input.click()

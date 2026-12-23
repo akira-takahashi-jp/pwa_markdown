@@ -4,6 +4,7 @@ import footnote from 'markdown-it-footnote'
 import taskLists from 'markdown-it-task-lists'
 import { blankFrontMatter } from './frontmatter'
 import { ensureLanguages, highlightCode } from './highlight'
+import { mdxPlugin } from './mdx'
 import { mermaidPlaceholder } from './mermaid'
 
 export interface Heading {
@@ -42,9 +43,9 @@ const MATH_RE = /\$\$[\s\S]+?\$\$|(^|[^\\$])\$[^\s$](?:[^$\n]*[^\s$])?\$/
 const FENCE_LANG_RE = /^[ \t]*(?:```|~~~)[ \t]*([\w#+.-]+)/gm
 
 let katexLoaded: Promise<void> | null = null
-let mdBase: MD | null = null
-let mdMath: MD | null = null
-let katexEngine: unknown = null
+let applyMath: ((md: MD) => void) | null = null
+/** 構成（MDX か・数式を使うか）ごとの markdown-it */
+const instances = new Map<string, MD>()
 
 function fencePlugin(md: MD) {
   md.renderer.rules.fence = (tokens, idx) => {
@@ -68,13 +69,14 @@ function linkPlugin(md: MD) {
   }
 }
 
-function create(): MD {
+function create(mdx: boolean): MD {
   const md = new MarkdownIt({ html: true, linkify: true, typographer: false, breaks: false })
   md.use(anchor, { slugify, tabIndex: false })
   md.use(taskLists, { enabled: false, label: true })
   md.use(footnote)
   fencePlugin(md)
   linkPlugin(md)
+  if (mdx) mdxPlugin(md)
   return md
 }
 
@@ -85,20 +87,26 @@ async function loadMath(): Promise<void> {
       import('markdown-it-texmath'),
       import('katex/dist/katex.min.css'),
     ])
-    katexEngine = katex.default
-    mdMath = create()
-    mdMath.use(texmath.default, {
-      engine: katexEngine,
-      delimiters: 'dollars',
-      katexOptions: { throwOnError: false, output: 'htmlAndMathml' },
-    })
+    applyMath = (md) =>
+      md.use(texmath.default, {
+        engine: katex.default,
+        delimiters: 'dollars',
+        katexOptions: { throwOnError: false, output: 'htmlAndMathml' },
+      })
   })()
   return katexLoaded
 }
 
-function getBase(): MD {
-  mdBase ??= create()
-  return mdBase
+function getMd(mdx: boolean, math: boolean): MD {
+  const withMath = math && !!applyMath
+  const key = `${mdx}:${withMath}`
+  let md = instances.get(key)
+  if (!md) {
+    md = create(mdx)
+    if (withMath) applyMath!(md)
+    instances.set(key, md)
+  }
+  return md
 }
 
 export function containsMath(src: string): boolean {
@@ -127,8 +135,8 @@ function inlineText(t: Token | undefined): string {
 }
 
 /** 同期レンダリング（prepareMarkdown 済みを前提に、未ロードの機能は素通しで描画） */
-export function renderMarkdownSync(src: string): RenderResult {
-  const md = mdMath && containsMath(src) ? mdMath : getBase()
+export function renderMarkdownSync(src: string, mdx = false): RenderResult {
+  const md = getMd(mdx, containsMath(src))
   const env = {}
   const tokens = md.parse(blankFrontMatter(src), env)
   const headings: Heading[] = []
@@ -161,9 +169,9 @@ export function renderMarkdownSync(src: string): RenderResult {
   return { blocks, headings, hasMermaid }
 }
 
-export async function renderMarkdown(src: string): Promise<RenderResult> {
+export async function renderMarkdown(src: string, mdx = false): Promise<RenderResult> {
   await prepareMarkdown(src)
-  return renderMarkdownSync(src)
+  return renderMarkdownSync(src, mdx)
 }
 
 /** エクスポート用に KaTeX の CSS 文字列を取得する（数式がある場合のみ） */

@@ -1,0 +1,66 @@
+---
+title: MDX のサンプル
+---
+import { Card, Tabs, Tab } from '../components'
+import Icon from './Icon'
+
+export const metadata = {
+  title: 'サンプル',
+
+  tags: ['mdx'],
+}
+
+# MDX のサンプル
+
+コードは実行せず、構造と本文だけを表示します。{/* このコメントは表示されない */}
+
+## コンポーネント
+
+<Card title="お知らせ" icon={<Icon name="bell" />}>
+    ### カードの中の見出し
+
+    **Markdown** がそのまま使えます。
+
+    - リスト
+      - 入れ子
+
+    ```js
+    const html = '</Card>' // コード内のタグは無視する
+      + 'x'
+    ```
+</Card>
+
+<Tabs><Tab label="A">
+A の内容
+</Tab>
+<Tab label="B">B の内容</Tab></Tabs>
+
+文中の <Badge color="red">新着</Badge> と <Icon name="star" />、式 {1 + 2}、文字列 {'そのまま'}。
+
+## HTML 要素
+
+<div className="note" style={{ padding: 12, backgroundColor: 'rgba(255, 200, 0, 0.2)' }} onClick={() => alert(1)}>
+  JSX の属性を **HTML** に直して描画します。
+</div>
+
+<a href="https://example.com">https://example.com</a><br />
+
+## 式
+
+{metadata.tags.map((tag) => (
+  <li key={tag}>{tag}</li>
+))}
+
+- リストの中
+  <Note>
+  注記
+  </Note>
+- 次の項目
+
+数式 $x_{1} + y$ とエスケープ \{ \<
+
+## 閉じ忘れ
+
+<Unclosed>
+
+この段落以降も表示されます。

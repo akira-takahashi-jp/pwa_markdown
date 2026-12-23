@@ -54,11 +54,12 @@ BASE_PATH=/pwa_markdown/ npm run preview   # http://localhost:4173/pwa_markdown/
 | --- | --- |
 | エディター | CodeMirror 6（行番号・折り返し・検索/置換・Markdown ハイライト）、タブで複数ファイルを同時に編集（タブごとに undo 履歴・カーソル・スクロール位置を保持）、2 ペイン（ドラッグでリサイズ）、表示モード切替、スクロール同期 |
 | プレビュー | GFM（表・タスクリスト・取り消し線・自動リンク）、脚注、KaTeX、Shiki、アウトライン（サイドバー）、DOMPurify によるサニタイズ。表示モード切替の右のボタンで、本文・スライドの最大幅の制限を外して全幅表示できる |
+| MDX | `.mdx` を開いて編集・プレビュー。コンポーネントは名前と props を付けた枠で表示し、中の Markdown は通常どおり描画。HTML 要素はそのまま描画、`import` / `export` は非表示。**JavaScript は実行しない**ため、コンポーネントの実際の見た目や式の計算結果は表示しない |
 | Mermaid | ```` ```mermaid ```` を SVG に描画。構文エラーは図の位置にメッセージ表示。ライト/ダーク連動。コードのハッシュでキャッシュし、画面に近づいたときに遅延描画 |
 | Marp | front-matter の `marp: true` でスライドモード。default / gaia / uncover テーマ、`<style>` のカスタム CSS、スライド内 mermaid、プレゼンテーション（F5、矢印キー、Esc） |
 | ファイル | 開く（複数選択可）/上書き保存/名前を付けて保存、ドラッグ＆ドロップ（複数可）、全タブの IndexedDB への自動退避と次回起動時の復元、未保存時の ● 表示と離脱確認、非対応ブラウザ向けフォールバック |
 | サイドバー | 上がエクスプローラ、下がアウトライン（見出し / スライド一覧）。それぞれ折りたため、境目のドラッグで高さを変えられる。エクスプローラには現在のプロジェクトと最近のプロジェクトを表示。プロジェクトはファイル・フォルダ・GitHub リポジトリのいずれかで、次回起動時も開き直す（フォルダは権限を再要求） |
-| GitHub | 「ファイル → GitHub リポジトリを開く」で認証キー（Fine-grained token）を登録し、リポジトリ・ブランチを選ぶと .md のツリーをエクスプローラに表示。編集して保存（Ctrl+S）すると下書きとしてローカルに一時保存し、次回も続きから編集可能。下書きはまとめて 1 つのコミットにできる（新規ファイルにも対応） |
+| GitHub | 「ファイル → GitHub リポジトリを開く」で認証キー（Fine-grained token）を登録し、リポジトリ・ブランチを選ぶと .md / .mdx のツリーをエクスプローラに表示。編集して保存（Ctrl+S）すると下書きとしてローカルに一時保存し、次回も続きから編集可能。下書きはまとめて 1 つのコミットにできる（新規ファイルにも対応） |
 | エクスポート | 単一 HTML（スタイル・KaTeX フォント・mermaid SVG を埋め込み）、PDF（印刷、Marp は 1 スライド 1 ページ）、Marp スライド HTML |
 | PWA | 全チャンク（mermaid / Marp / KaTeX フォント / Shiki 言語）のプリキャッシュ、インストール、`file_handlers`（OS から .md を開く）、「更新があります」トースト |
 
@@ -79,6 +80,7 @@ BASE_PATH=/pwa_markdown/ npm run preview   # http://localhost:4173/pwa_markdown/
 | ファイル | 確認内容 |
 | --- | --- |
 | `basic.md` | 見出し・表・タスクリスト・数式・コード・脚注・HTML サニタイズ |
+| `mdx.mdx` | import / export の非表示、コンポーネントの枠、JSX の属性、式、閉じ忘れのタグ |
 | `mermaid.md` | flowchart / sequenceDiagram / gantt / classDiagram / pie / 意図的な構文エラー |
 | `marp.md` | gaia テーマ、カスタム CSS、`_class`、スライド内 mermaid、数式 |
 | `marp-uncover.md` | uncover テーマ + invert |
@@ -91,6 +93,7 @@ src/
   components/  Editor, Preview, SlidePreview, PresentationMode, Toolbar, Explorer, GitHub, TocSidebar, HelpDialog, Toast
   lib/
     markdown.ts   markdown-it の設定（ブロック単位で描画）
+    mdx.ts        MDX の記法を静的に描画する markdown-it プラグイン
     blocks.ts     プレビューのブロック単位の差分更新
     highlight.ts  Shiki（言語を遅延読み込み）
     mermaid.ts    描画・キャッシュ・遅延描画
@@ -108,6 +111,7 @@ samples/        動作確認用 Markdown
 
 - **更新通知**: `registerType: 'prompt'` を使用。`autoUpdate` は新しい SW が有効になった時点でページを自動リロードするため、編集中の内容を守れるよう「更新があります」トーストの「再読み込み」で反映する方式にしています。
 - **MathJax の除去**: marp-core は MathJax を同梱していますが、このアプリは KaTeX のみ使うため `vite.config.ts` のエイリアスで空モジュールに差し替えています（Marp チャンク 3.5MB → 1.8MB）。
+- **MDX は実行しない**: MDX は本来 JavaScript にコンパイルして実行しますが、GitHub の認証キーを IndexedDB に保存しているため、開いたファイルのコードを実行するとキーを読み取られるおそれがあります。`mdx.ts` で記法だけを解釈し、出力は通常のプレビューと同じくサニタイズします。
 - **Marp 内の mermaid**: marp-core の markdown-it に fence ルールを追加してプレースホルダを出力し、描画後に通常プレビューと同じキャッシュ付き描画関数で SVG に差し替えます。スライドは背景がテーマで決まるため、図は常にライト配色で描きます。
 - **大きなファイル**: markdown-it のトークンをトップレベルのブロック単位で描画し、HTML のハッシュが同じブロックは DOM を使い回します（5,000 行で 1 回の更新 ~140ms → 50ms 未満）。
 - **ショートカット**: `Ctrl+N` / `Ctrl+W` / `Ctrl+Tab` / `Ctrl+Shift+O` はブラウザが奪うため、新規は `Ctrl+Alt+N`、タブを閉じるは `Ctrl+Alt+W`、タブ切り替えは `Ctrl+Alt+→/←`、フォルダは `Ctrl+Alt+O` にしています。

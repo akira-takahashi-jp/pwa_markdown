@@ -51,7 +51,7 @@ const ALIASES: Record<string, string> = {
   sh: 'bash', shell: 'bash', zsh: 'bash', console: 'bash', shellscript: 'bash',
   ps: 'powershell', ps1: 'powershell', pwsh: 'powershell',
   py: 'python', rs: 'rust', golang: 'go', kt: 'kotlin', 'c++': 'cpp', cs: 'csharp', 'c#': 'csharp',
-  rb: 'ruby', yml: 'yaml', md: 'markdown', dockerfile: 'docker', gql: 'graphql',
+  rb: 'ruby', yml: 'yaml', md: 'markdown', mdx: 'markdown', dockerfile: 'docker', gql: 'graphql',
   htm: 'html', svg: 'xml', make: 'makefile', conf: 'nginx', json5: 'jsonc',
 }
 

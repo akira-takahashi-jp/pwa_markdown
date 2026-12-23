@@ -49,7 +49,7 @@ export default defineConfig({
         file_handlers: [
           {
             action: base,
-            accept: { 'text/markdown': ['.md', '.markdown'] },
+            accept: { 'text/markdown': ['.md', '.markdown'], 'text/mdx': ['.mdx'] },
           },
         ],
         launch_handler: { client_mode: 'focus-existing' },

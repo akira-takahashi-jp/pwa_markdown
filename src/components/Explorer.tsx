@@ -103,7 +103,7 @@ function Node({ node, currentPath, onOpenFile }: { node: TreeNode; currentPath: 
           {...drag}
           className={`tree-dir${hasMd ? '' : ' is-empty'}`}
           onClick={() => setOpen(!open)}
-          title={hasMd ? node.path : `${node.path}（.md ファイルなし）`}
+          title={hasMd ? node.path : `${node.path}（.md / .mdx ファイルなし）`}
         >
           <span className="tree-caret">{empty ? '' : open ? '▾' : '▸'}</span>📁 {node.name}
         </button>
@@ -146,7 +146,7 @@ function LocalTree({ name, tree, currentPath, onOpenFile, onMove }: {
             {tree.map((n) => <Node key={n.path} node={n} currentPath={currentPath} onOpenFile={onOpenFile} />)}
           </ul>
         ) : (
-          <p className="empty">.md ファイルがありません</p>
+          <p className="empty">.md / .mdx ファイルがありません</p>
         )}
       </RootDrop>
     </DndContext.Provider>

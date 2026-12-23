@@ -24,7 +24,7 @@ import {
   type GhTreeNode,
   type GhUser,
 } from '../lib/github'
-import { isAncestor, nfc } from '../lib/fs'
+import { isAncestor, MD_EXT, nfc } from '../lib/fs'
 
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new'
 
@@ -142,7 +142,7 @@ export function GitHubProject(props: ProjectProps) {
   const newFile = async () => {
     const path = window.prompt('作成するファイルのパス（リポジトリのルートから）', 'docs/new.md')?.trim().replace(/^\/+/, '')
     if (!path) return
-    if (!/\.(md|markdown|mdown|mkd)$/i.test(path)) return props.onError(new Error('拡張子は .md にしてください'))
+    if (!MD_EXT.test(path)) return props.onError(new Error('拡張子は .md か .mdx にしてください'))
     if (findNode(tree ?? [], path)) return props.onError(new Error(`${path} はすでにあります`))
     const ref: GhRef = { ...selected, path, sha: null }
     const content = `# ${path.replace(/^.*\//, '').replace(/\.\w+$/, '')}\n`
@@ -206,7 +206,7 @@ export function GitHubProject(props: ProjectProps) {
             ))}
         </ul>
       ) : tree ? (
-        <p className="empty">.md ファイルがありません</p>
+        <p className="empty">.md / .mdx ファイルがありません</p>
       ) : null}
       {truncated && <p className="empty">ファイルが多すぎるため、一部しか表示できていません。</p>}
 
