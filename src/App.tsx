@@ -24,6 +24,7 @@ import {
   githubProject,
   handleProject,
   MD_EXT,
+  MDX_EXT,
   nfc,
   openDirectory,
   getFileByPath,
@@ -1381,6 +1382,7 @@ export default function App() {
               <Preview
                 ref={previewRef}
                 {...previewProps}
+                mdx={MDX_EXT.test(fileName)}
                 onHeadings={setHeadings}
                 onRendered={onPreviewRendered}
                 onOpenLink={(href) => void openLink(href)}
@@ -1415,7 +1417,7 @@ export default function App() {
         />
       )}
       <Toasts items={toasts} onDismiss={dismissToast} />
-      {dragOver && <div className="drop-hint">ここにドロップして開く（.md ファイル / フォルダ）</div>}
+      {dragOver && <div className="drop-hint">ここにドロップして開く（.md / .mdx ファイル / フォルダ）</div>}
       {!supportsFSA && <FallbackNotice />}
     </div>
   )

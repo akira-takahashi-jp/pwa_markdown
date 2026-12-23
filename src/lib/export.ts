@@ -1,11 +1,11 @@
 import previewCss from '../styles/preview.css?inline'
-import { saveBlobAs } from './fs'
+import { MD_EXT, saveBlobAs } from './fs'
 import { containsMath, katexCssText } from './markdown'
 import { exportMarpHtml } from './marp'
 import { renderAllMermaid } from './mermaid'
 
 function baseName(name: string) {
-  return name.replace(/\.(md|markdown|mdown|mkd)$/i, '') || 'untitled'
+  return name.replace(MD_EXT, '') || 'untitled'
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {

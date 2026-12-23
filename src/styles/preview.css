@@ -96,6 +96,16 @@
 .markdown-body .math-block, .markdown-body eqn, .markdown-body section.eqno { display: block; overflow-x: auto; overflow-y: hidden; margin: 0 0 1em; }
 .markdown-body .katex-display { margin: 0.5em 0; }
 
+/* MDX（コンポーネントは実行せず、枠と名前で示す） */
+.markdown-body .mdx-component { margin: 0 0 1em; padding: 10px 14px; border: 1px solid var(--md-border); border-left: 4px solid var(--md-link); border-radius: 6px; }
+.markdown-body .mdx-component > :last-child { margin-bottom: 0; }
+.markdown-body .mdx-tag { margin-bottom: 8px; color: var(--md-muted); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.markdown-body .mdx-tag b { color: var(--md-link); }
+.markdown-body .mdx-component.is-inline { margin: 0; padding: 1px 6px; border-left-width: 1px; }
+.markdown-body .mdx-component.is-inline > .mdx-tag:not(:last-child) { margin-right: 6px; }
+.markdown-body .mdx-expr { color: var(--md-muted); }
+.markdown-body .mdx-stray { color: #cf222e; background: rgba(207, 34, 46, 0.08); }
+
 /* mermaid */
 .markdown-body .mermaid-ph { display: flex; justify-content: center; margin: 0 0 1em; min-height: 2em; }
 .markdown-body .mermaid-ph > svg { max-width: 100%; height: auto; }
